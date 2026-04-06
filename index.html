@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>논리 퍼즐 마스터: 설계자의 미궁</title>
+    <!-- 외부 라이브러리 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;800&family=Orbitron:wght@400;900&family=Nanum+Gothic:wght@400;700;800&display=swap');
+        
+        :root { 
+            --gate-color: #3d2b1f; 
+            --gate-border: #2a1d15; 
+        }
+        
+        body { 
+            margin: 0; 
+            padding: 0; 
+            color: white; 
+            font-family: 'Nanum Gothic', sans-serif; 
+            background-color: #000; 
+            overflow: hidden; 
+            height: 100vh; 
+        }
+
+        /* 테마 스타일 */
+        .theme-classic { background: radial-gradient(circle at center, #2a1d15 0%, #050302 100%); --gate-color: #4a3728; --gate-border: #2a1d15; }
+        .theme-spy { background: radial-gradient(circle at center, #001a2e 0%, #00050a 100%); --gate-color: #001a2e; --gate-border: #00f2ff; }
+
+        /* 거대 문 애니메이션 */
+        #big-gate-container {
+            position: fixed; inset: 0; z-index: 999; display: flex;
+            perspective: 2000px; pointer-events: none; visibility: hidden; opacity: 0;
+            transition: visibility 0s 1.5s, opacity 0.5s;
+        }
+        #big-gate-container.active { visibility: visible; opacity: 1; transition: visibility 0s, opacity 0.3s; }
+        .huge-door {
+            flex: 1; height: 100%; background: var(--gate-color); border: 12px solid var(--gate-border);
+            position: relative; transition: transform 1.5s cubic-bezier(0.7, 0, 0.3, 1);
+            display: flex; align-items: center; box-shadow: inset 0 0 100px rgba(0,0,0,0.5); will-change: transform;
+        }
+        .door-left { transform-origin: left; justify-content: flex-end; transform: rotateY(0deg); }
+        .door-right { transform-origin: right; justify-content: flex-start; transform: rotateY(0deg); }
+        .gate-opening .door-left { transform: rotateY(-115deg); }
+        .gate-opening .door-right { transform: rotateY(115deg); }
+
+        /* 레이아웃 보정 */
+        .main-card { max-height: 85vh; overflow-y: auto; scrollbar-width: none; }
+        .classic-font { font-family: 'Nanum Myeongjo', serif; }
+        .spy-font { font-family: 'Orbitron', sans-serif; }
+
+        /* 애니메이션 효과 */
+        .fade-in { animation: fadeIn 0.8s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .shake { animation: shakeEffect 0.5s ease-in-out; }
+        @keyframes shakeEffect { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+
+        .screen-flash { position: fixed; inset: 0; background: white; z-index: 1000; opacity: 0; pointer-events: none; }
+        .flash-active { animation: flashAnim 0.8s ease-out; }
+        @keyframes flashAnim { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; } }
+
+        #audio-starter {
+            position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.95);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: opacity 0.6s ease-in-out;
+        }
+
+        .stage-img-box {
+            width: 100%; height: 280px; border-radius: 1.5rem; overflow: hidden; margin-bottom: 1.5rem;
+            background: #000; border: 4px solid rgba(255,255,255,0.1); box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .stage-img-box img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* 로딩 애니메이션 */
+        .ai-loading {
+            position: relative; overflow: hidden;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+        .ai-loading::after {
+            content: ""; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+            background: linear-gradient(45deg, transparent, rgba(255,255,255,0.3), transparent);
+            transform: rotate(45deg); animation: aiScan 1.5s infinite;
+        }
+        @keyframes aiScan { 0% { transform: translate(-100%, -100%) rotate(45deg); } 100% { transform: translate(100%, 100%) rotate(45deg); } }
+
+        .preview-container {
+            width: 160px; height: 160px; background: rgba(0,0,0,0.4); border: 2px dashed rgba(255,255,255,0.2);
+            border-radius: 1rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            overflow: hidden; position: relative; cursor: pointer; transition: all 0.3s;
+        }
+        .preview-container:hover { background: rgba(255,255,255,0.05); border-color: #f97316; }
+        .preview-container img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 10; }
+    </style>
+</head>
+<body class="theme-classic" id="main-body">
+
+    <!-- [오디오 시작 레이어] -->
+    <div id="audio-starter" onclick="initExperience()">
+        <div class="text-orange-500 text-7xl mb-6 animate-bounce"><i class="fas fa-unlock-alt"></i></div>
+        <h2 class="text-3xl font-black mb-2 tracking-widest uppercase">시스템 부팅</h2>
+        <p class="opacity-60 text-lg italic">화면을 터치하여 사운드와 미궁을 활성화하세요.</p>
+    </div>
+
+    <!-- [게이트 컨테이너] -->
+    <div id="big-gate-container" class="active">
+        <div class="huge-door door-left"></div>
+        <div class="huge-door door-right"></div>
+    </div>
+
+    <div id="screen-flash" class="screen-flash"></div>
+
+    <div id="app" class="h-screen w-full relative flex flex-col items-center justify-center overflow-hidden">
+        
+        <!-- [1] 랜딩 화면 -->
+        <div id="view-landing" class="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+            <div class="mb-8 p-12 rounded-full bg-white/5 border border-white/10 shadow-2xl animate-pulse">
+                <i id="main-icon" class="fas fa-dungeon text-8xl text-orange-700"></i>
+            </div>
+            <h1 id="title-text" class="text-7xl md:text-9xl font-black mb-12 classic-font tracking-tighter">THE ROOM</h1>
+            <div class="w-full max-w-sm space-y-4">
+                <button onclick="startGame()" class="w-full py-7 bg-orange-900 hover:bg-orange-800 text-white rounded-2xl text-4xl font-black shadow-2xl active:scale-95 transition-all">미궁 진입</button>
+                <div class="flex gap-2">
+                    <button onclick="toggleTheme()" class="flex-1 py-4 bg-white/10 rounded-xl text-sm font-bold border border-white/20 uppercase tracking-widest hover:bg-white/20">테마 전환</button>
+                    <button onclick="openAdmin()" class="px-6 bg-white/10 rounded-xl border border-white/20 hover:bg-white/20"><i class="fas fa-tools text-white/50"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- [2] 게임 화면 -->
+        <div id="view-game" class="hidden w-full h-full flex flex-col">
+            <nav class="p-6 flex justify-between items-center bg-black/40 backdrop-blur-xl z-50">
+                <button onclick="quitGame()" class="opacity-50 hover:opacity-100 font-bold flex items-center gap-2"><i class="fas fa-arrow-left"></i> 나가기</button>
+                <div id="stage-label" class="text-2xl font-black text-orange-500 uppercase tracking-widest">STAGE 1</div>
+                <button onclick="toggleMute()" id="btn-mute" class="text-3xl"><i class="fas fa-volume-up"></i></button>
+            </nav>
+
+            <div class="flex-1 flex items-center justify-center p-4">
+                <div id="game-card" class="main-card w-full max-w-3xl p-8 md:p-14 rounded-[3rem] border-[14px] shadow-2xl fade-in relative">
+                    <!-- 스토리 단계 -->
+                    <div id="step-story" class="text-center">
+                        <div id="stage-img-container" class="stage-img-box hidden">
+                            <img id="stage-img" src="" alt="Stage image">
+                        </div>
+                        <div class="text-6xl mb-8 opacity-20"><i id="level-icon" class="fas fa-scroll"></i></div>
+                        <p id="txt-story" class="text-2xl md:text-3xl leading-relaxed mb-12 italic font-bold"></p>
+                        <button onclick="showPuzzle()" class="px-16 py-6 bg-black/10 hover:bg-black/20 rounded-3xl font-black text-2xl border-2 border-black/10">주변 탐색하기</button>
+                    </div>
+
+                    <!-- 퍼즐 단계 -->
+                    <div id="step-puzzle" class="hidden">
+                        <div class="text-center mb-12">
+                            <span class="text-sm font-bold opacity-40 tracking-[0.3em] uppercase">보안 패널</span>
+                            <div id="txt-question" class="text-4xl md:text-6xl font-black mt-6 leading-tight"></div>
+                        </div>
+                        <div class="space-y-5">
+                            <input id="input-ans" type="text" placeholder="해답 입력" class="w-full p-7 rounded-3xl bg-black/5 border-4 border-black/10 text-4xl font-black text-center outline-none focus:border-black/30 transition-all">
+                            <button onclick="checkAnswer()" class="w-full py-7 bg-black text-white rounded-3xl font-black text-3xl hover:bg-zinc-800 active:scale-95 transition-all shadow-2xl">코드 입력</button>
+                        </div>
+                        <p id="txt-hint" class="mt-10 text-center text-xl font-bold text-red-900/70"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- [3] 관리자 모달 -->
+        <div id="view-admin" class="hidden fixed inset-0 z-[3000] bg-black/95 backdrop-blur-2xl p-6 flex items-center justify-center">
+            <div class="w-full max-w-5xl bg-zinc-900 border border-white/10 rounded-[3rem] flex flex-col h-[90vh] overflow-hidden shadow-2xl">
+                <div class="p-8 border-b border-white/10 flex justify-between items-center bg-white/5">
+                    <div>
+                        <h2 class="text-3xl font-black text-white"><i class="fas fa-magic mr-3 text-orange-500"></i> 마스터 통제소</h2>
+                        <p class="text-zinc-500 text-sm mt-1">테마: <span id="admin-theme-name" class="text-orange-400 font-bold">Classic</span></p>
+                    </div>
+                    <div class="flex gap-4">
+                        <button onclick="toggleAdminTheme()" class="px-6 py-2 bg-white/10 rounded-full text-xs font-bold hover:bg-white/20 transition-all">테마 전환</button>
+                        <button onclick="closeAdmin()" class="text-4xl text-white opacity-40 hover:opacity-100">&times;</button>
+                    </div>
+                </div>
+                
+                <div class="flex-1 overflow-y-auto p-8 space-y-10">
+                    <div id="admin-stage-list" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div>
+                    <div class="flex justify-center py-10">
+                        <button onclick="showEditForm(-1)" class="w-24 h-24 rounded-full bg-orange-600 hover:bg-orange-500 text-white text-5xl shadow-2xl active:scale-90 transition-all flex items-center justify-center">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- [4] 스테이지 편집 폼 -->
+        <div id="view-edit-form" class="hidden fixed inset-0 z-[4000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6">
+            <div class="w-full max-w-2xl bg-zinc-800 rounded-[2.5rem] p-10 border border-white/10">
+                <h3 id="edit-form-title" class="text-3xl font-black mb-8">스테이지 설계</h3>
+                <div class="space-y-5">
+                    <div class="flex gap-4">
+                        <div class="flex-1 space-y-4">
+                            <textarea id="edit-story" placeholder="방에 대한 설명 (AI 생성 가능)" class="w-full p-4 bg-black/40 border border-white/20 rounded-xl outline-none focus:border-orange-500 h-32 resize-none text-white"></textarea>
+                            <input id="edit-question" type="text" placeholder="퀴즈 내용" class="w-full p-4 bg-black/40 border border-white/20 rounded-xl outline-none focus:border-orange-500 text-white">
+                        </div>
+                        <div class="preview-container shrink-0" onclick="document.getElementById('file-input').click()">
+                            <i class="fas fa-camera text-2xl opacity-30"></i>
+                            <span class="text-[10px] opacity-30 mt-2">사진 업로드</span>
+                            <img id="edit-preview" src="" class="hidden">
+                        </div>
+                        <input type="file" id="file-input" class="hidden" accept="image/*" onchange="handleFileUpload(event)">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <input id="edit-answer" type="text" placeholder="정답" class="w-full p-4 bg-black/40 border border-white/20 rounded-xl text-white">
+                        <input id="edit-hint" type="text" placeholder="힌트" class="w-full p-4 bg-black/40 border border-white/20 rounded-xl text-white">
+                    </div>
+                    <div class="flex gap-3 pt-4">
+                        <button onclick="generateAIContents()" id="btn-ai-assist" class="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-500 flex items-center justify-center gap-2">
+                            <i class="fas fa-wand-magic-sparkles"></i> AI 생성
+                        </button>
+                        <button onclick="saveStage()" class="flex-1 py-4 bg-orange-600 text-white rounded-xl font-black text-xl hover:bg-orange-500">저장</button>
+                        <button onclick="closeEditForm()" class="px-8 py-4 bg-zinc-700 text-white rounded-xl">취소</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- [5] 성공 엔딩 -->
+        <div id="view-success" class="hidden w-full h-full flex flex-col items-center justify-center p-6 text-center bg-stone-100">
+            <div class="text-9xl text-orange-500 mb-10 animate-bounce"><i class="fas fa-door-open"></i></div>
+            <h2 class="text-7xl md:text-9xl font-black text-stone-900 mb-6 classic-font uppercase">SOLVED</h2>
+            <p class="text-3xl text-stone-600 mb-12">당신은 미궁을 탈출했습니다.</p>
+            <button onclick="restartGame()" class="px-16 py-7 bg-stone-900 text-white rounded-3xl font-black text-3xl shadow-2xl active:scale-95 transition-all">처음으로</button>
+        </div>
+    </div>
+
+    <script>
+        // 전역 변수 설정
+        const apiKey = ""; // API Key는 환경에서 제공됨
+        let audioCtx, bgmGain, isMuted = false;
+        let bgmInterval, level = 0, currentTheme = 'classic';
+        
+        // 초기 데이터
+        const stageData = {
+            classic: [
+                { story: "먼지 쌓인 서재입니다. 촛불 사이로 낡은 쪽지가 보입니다.", question: "1, 3, 6, 10, 15, ?", hint: "더해지는 숫자가 2, 3, 4... 순서로 커집니다.", answer: "21", icon: "fa-scroll", image: "" },
+                { story: "거대한 시계가 가득한 방입니다. 기계 돌아가는 소리가 들립니다.", question: "3:15의 시침과 분침 사이의 각도는?", hint: "분침은 90도에 있고, 시침은 3에서 조금 더 내려갔습니다.", answer: "7.5", icon: "fa-clock", image: "" }
+            ],
+            spy: [
+                { story: "보안이 삼엄한 해킹실입니다. 단말기에 수수께끼가 출력됩니다.", question: "PASSWORD = 8, LOGIN = 5, ACCESS = ?", hint: "단어의 글자수입니다.", answer: "6", icon: "fa-user-secret", image: "" }
+            ]
+        };
+
+        // 오디오 초기화
+        async function initExperience() {
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                document.getElementById('audio-starter').style.opacity = '0';
+                setTimeout(() => {
+                    document.getElementById('audio-starter').remove();
+                    document.getElementById('big-gate-container').classList.add('gate-opening');
+                    playSound(440, 'sine', 0.6, 0.4);
+                    startBGM();
+                }, 600);
+            } catch (e) { console.error("오디오 초기화 오류:", e); }
+        }
+
+        function playSound(freq, type, dur, vol) {
+            if(isMuted || !audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(vol, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        }
+
+        function startBGM() {
+            if(bgmInterval || !audioCtx) return;
+            bgmGain = audioCtx.createGain();
+            bgmGain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            bgmGain.connect(audioCtx.destination);
+
+            let step = 0;
+            const notes = currentTheme === 'classic' ? [110, 130.81, 146.83, 164.81] : [82.41, 123.47, 110, 164.81];
+            
+            bgmInterval = setInterval(() => {
+                if(isMuted) return;
+                const freq = notes[step % notes.length];
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                g.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+                osc.connect(g); g.connect(bgmGain);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.5);
+                step++;
+            }, 300);
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            document.getElementById('btn-mute').innerHTML = isMuted ? '<i class="fas fa-volume-mute"></i>' : '<i class="fas fa-volume-up"></i>';
+        }
+
+        // 게임 흐름 로직
+        function startGame() {
+            const gate = document.getElementById('big-gate-container');
+            gate.classList.remove('gate-opening');
+            playSound(60, 'sawtooth', 1.0, 0.4);
+            setTimeout(() => {
+                document.getElementById('view-landing').classList.add('hidden');
+                document.getElementById('view-game').classList.remove('hidden');
+                level = 0; renderLevel();
+                setTimeout(() => gate.classList.add('gate-opening'), 400);
+            }, 1300);
+        }
+
+        function renderLevel() {
+            const currentStages = stageData[currentTheme];
+            if (!currentStages[level]) {
+                document.getElementById('view-game').classList.add('hidden');
+                document.getElementById('view-success').classList.remove('hidden');
+                return;
+            }
+            const s = currentStages[level];
+            document.getElementById('stage-label').innerText = `STAGE ${level + 1}`;
+            document.getElementById('txt-story').innerText = s.story;
+            document.getElementById('txt-question').innerText = s.question;
+            document.getElementById('level-icon').className = `fas ${s.icon}`;
+            document.getElementById('input-ans').value = "";
+            document.getElementById('txt-hint').innerText = "";
+            
+            const imgContainer = document.getElementById('stage-img-container');
+            const imgEl = document.getElementById('stage-img');
+            if(s.image) { 
+                imgEl.src = s.image; 
+                imgContainer.classList.remove('hidden'); 
+            } else { 
+                imgContainer.classList.add('hidden'); 
+            }
+
+            document.getElementById('step-story').classList.remove('hidden');
+            document.getElementById('step-puzzle').classList.add('hidden');
+            
+            const card = document.getElementById('game-card');
+            if(currentTheme === 'spy') {
+                card.style.backgroundColor = "rgba(0, 10, 20, 0.98)";
+                card.style.color = "#00f2ff";
+                card.style.borderColor = "#00f2ff";
+                card.classList.add('spy-font');
+                card.classList.remove('classic-font');
+            } else {
+                card.style.backgroundColor = "#e6d5b8";
+                card.style.color = "#3d2b1f";
+                card.style.borderColor = "#5c4033";
+                card.classList.add('classic-font');
+                card.classList.remove('spy-font');
+            }
+        }
+
+        function showPuzzle() {
+            playSound(500, 'sine', 0.1, 0.2);
+            document.getElementById('step-story').classList.add('hidden');
+            document.getElementById('step-puzzle').classList.remove('hidden');
+        }
+
+        function checkAnswer() {
+            const val = document.getElementById('input-ans').value.trim();
+            const s = stageData[currentTheme][level];
+            if (val.toLowerCase() === s.answer.toLowerCase()) {
+                playSound(900, 'triangle', 0.3, 0.4);
+                moveNextRoom();
+            } else {
+                playSound(80, 'sawtooth', 0.5, 0.5);
+                document.getElementById('game-card').classList.add('shake');
+                setTimeout(() => document.getElementById('game-card').classList.remove('shake'), 500);
+                document.getElementById('txt-hint').innerText = `HINT: ${s.hint}`;
+            }
+        }
+
+        function moveNextRoom() {
+            const gate = document.getElementById('big-gate-container');
+            const flash = document.getElementById('screen-flash');
+            gate.classList.remove('gate-opening');
+            setTimeout(() => {
+                flash.classList.add('flash-active');
+                setTimeout(() => flash.classList.remove('flash-active'), 800);
+                level++;
+                renderLevel();
+                setTimeout(() => gate.classList.add('gate-opening'), 500);
+            }, 1200);
+        }
+
+        function toggleTheme() {
+            currentTheme = currentTheme === 'classic' ? 'spy' : 'classic';
+            document.getElementById('main-body').className = currentTheme === 'spy' ? 'theme-spy' : 'theme-classic';
+            const title = document.getElementById('title-text');
+            const icon = document.getElementById('main-icon');
+            if(currentTheme === 'spy') {
+                title.innerText = "CYBER CORE";
+                title.className = "text-7xl md:text-9xl font-black mb-12 spy-font text-cyan-400";
+                icon.className = "fas fa-atom text-8xl text-cyan-500";
+            } else {
+                title.innerText = "THE ROOM";
+                title.className = "text-7xl md:text-9xl font-black mb-12 classic-font text-orange-100";
+                icon.className = "fas fa-dungeon text-8xl text-orange-700";
+            }
+            clearInterval(bgmInterval);
+            bgmInterval = null;
+            startBGM();
+        }
+
+        // 관리자 및 AI 로직
+        let editingIndex = -1;
+
+        function openAdmin() {
+            document.getElementById('view-admin').classList.remove('hidden');
+            document.getElementById('admin-theme-name').innerText = currentTheme.toUpperCase();
+            updateAdminList();
+        }
+        function closeAdmin() { document.getElementById('view-admin').classList.add('hidden'); }
+        function toggleAdminTheme() { toggleTheme(); openAdmin(); }
+
+        function updateAdminList() {
+            const list = document.getElementById('admin-stage-list');
+            list.innerHTML = stageData[currentTheme].map((s, i) => `
+                <div class="p-6 bg-white/5 rounded-2xl border border-white/10 flex justify-between items-center">
+                    <div class="flex items-center gap-6">
+                        <div class="w-20 h-20 bg-black rounded-xl overflow-hidden flex items-center justify-center">
+                            ${s.image ? `<img src="${s.image}" class="w-full h-full object-cover">` : `<i class="fas ${s.icon} text-3xl opacity-30"></i>`}
+                        </div>
+                        <div>
+                            <div class="text-xl font-bold text-white truncate max-w-[200px]">${s.story}</div>
+                            <div class="text-sm text-orange-500">A: ${s.answer}</div>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="showEditForm(${i})" class="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center"><i class="fas fa-edit"></i></button>
+                        <button onclick="removeStage(${i})" class="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center"><i class="fas fa-trash"></i></button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showEditForm(index) {
+            editingIndex = index;
+            const form = document.getElementById('view-edit-form');
+            if(index === -1) {
+                document.getElementById('edit-story').value = "";
+                document.getElementById('edit-question').value = "";
+                document.getElementById('edit-answer').value = "";
+                document.getElementById('edit-hint').value = "";
+                document.getElementById('edit-preview').src = "";
+                document.getElementById('edit-preview').classList.add('hidden');
+            } else {
+                const s = stageData[currentTheme][index];
+                document.getElementById('edit-story').value = s.story;
+                document.getElementById('edit-question').value = s.question;
+                document.getElementById('edit-answer').value = s.answer;
+                document.getElementById('edit-hint').value = s.hint;
+                if(s.image) {
+                    document.getElementById('edit-preview').src = s.image;
+                    document.getElementById('edit-preview').classList.remove('hidden');
+                }
+            }
+            form.classList.remove('hidden');
+        }
+
+        function closeEditForm() { document.getElementById('view-edit-form').classList.add('hidden'); }
+
+        async function fetchWithRetry(url, options, retries = 5) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) return await response.json();
+                    if (response.status !== 429 && response.status < 500) break;
+                } catch (e) {
+                    if (i === retries - 1) throw e;
+                }
+                await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+            }
+            throw new Error("네트워크 연결 실패");
+        }
+
+        async function generateAIContents() {
+            const btn = document.getElementById('btn-ai-assist');
+            btn.disabled = true;
+            btn.classList.add('ai-loading');
+            btn.innerText = "생성 중...";
+
+            try {
+                // 1. 스토리 및 이미지 프롬프트 생성
+                const textPrompt = `Room Theme: ${currentTheme}. Create a dramatic room description in Korean (max 3 lines). Also provide an English prompt for an image of this room. Output as JSON {story, imgPrompt}.`;
+                const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+                
+                const textRes = await fetchWithRetry(textUrl, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        contents: [{parts: [{text: textPrompt}]}],
+                        generationConfig: { responseMimeType: "application/json" }
+                    })
+                });
+                
+                const ai = JSON.parse(textRes.candidates[0].content.parts[0].text);
+                document.getElementById('edit-story').value = ai.story;
+
+                // 2. 이미지 생성
+                const imageUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+                const imgRes = await fetchWithRetry(imageUrl, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        instances: [{ prompt: `Cinematic view of ${currentTheme} escape room, ${ai.imgPrompt}, detailed, high quality` }],
+                        parameters: { sampleCount: 1 }
+                    })
+                });
+
+                if(imgRes.predictions?.[0]?.bytesBase64Encoded) {
+                    const preview = document.getElementById('edit-preview');
+                    preview.src = `data:image/png;base64,${imgRes.predictions[0].bytesBase64Encoded}`;
+                    preview.classList.remove('hidden');
+                }
+            } catch (e) {
+                alert("AI 생성 실패: " + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('ai-loading');
+                btn.innerHTML = `<i class="fas fa-wand-magic-sparkles"></i> AI 생성`;
+            }
+        }
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if(!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const preview = document.getElementById('edit-preview');
+                preview.src = ev.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function saveStage() {
+            const s = {
+                story: document.getElementById('edit-story').value,
+                question: document.getElementById('edit-question').value,
+                answer: document.getElementById('edit-answer').value,
+                hint: document.getElementById('edit-hint').value,
+                image: document.getElementById('edit-preview').classList.contains('hidden') ? "" : document.getElementById('edit-preview').src,
+                icon: currentTheme === 'classic' ? 'fa-scroll' : 'fa-user-secret'
+            };
+            if(!s.story || !s.question || !s.answer) return alert("필수 정보를 입력하세요.");
+            if(editingIndex === -1) stageData[currentTheme].push(s);
+            else stageData[currentTheme][editingIndex] = s;
+            closeEditForm();
+            updateAdminList();
+        }
+
+        function removeStage(i) {
+            if(stageData[currentTheme].length <= 1) return alert("최소 1개의 방은 있어야 합니다.");
+            stageData[currentTheme].splice(i, 1);
+            updateAdminList();
+        }
+
+        function restartGame() {
+            location.reload();
+        }
+
+        function quitGame() {
+            location.reload();
+        }
+    </script>
+</body>
+</html>
